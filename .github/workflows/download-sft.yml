@@ -1,0 +1,62 @@
+name: Download SFT reference
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HF_HUB_DISABLE_XET: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install huggingface_hub
+      - name: Download and split
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          from pathlib import Path
+          import shutil
+          root=Path(snapshot_download('axie66/smollm2-360M-sft', local_dir='model', ignore_patterns=['runs/*']))
+          src=root/'model.safetensors'
+          size=src.stat().st_size
+          parts=4
+          chunk=(size+parts-1)//parts
+          with src.open('rb') as f:
+            for i in range(parts):
+              data=f.read(chunk)
+              Path(f'model.part.{i:02d}').write_bytes(data)
+          src.unlink()
+          meta=Path('meta'); meta.mkdir()
+          for p in root.iterdir():
+            if p.is_file(): shutil.copy2(p,meta/p.name)
+          print('size',size,'parts',[Path(f'model.part.{i:02d}').stat().st_size for i in range(parts)])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sft-meta
+          path: meta
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sft-part-00
+          path: model.part.00
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sft-part-01
+          path: model.part.01
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sft-part-02
+          path: model.part.02
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sft-part-03
+          path: model.part.03
